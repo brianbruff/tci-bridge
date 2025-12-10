@@ -2,16 +2,49 @@
 
 A web application that connects to a TCI (Transceiver Control Interface) server (like Thetis for Hermes Lite 2) and displays the current band, frequency, and mode in real-time.
 
+![TCI Bridge Screenshot](docs/screenshot.png)
+
 ## Architecture
 
-```
-┌─────────────┐     WebSocket      ┌──────────────────┐     WebSocket     ┌─────────────┐
-│   Thetis    │ ←─────────────────→│  Python Backend  │ ←────────────────→│   Browser   │
-│ (TCI Server)│    Port 40001      │   (FastAPI)      │    Port 8080      │   (React)   │
-└─────────────┘                    └──────────────────┘                   └─────────────┘
+```mermaid
+flowchart LR
+    subgraph Remote["Remote Machine"]
+        Thetis["Thetis\n(TCI Server)"]
+    end
+
+    subgraph Local["Local Machine"]
+        Backend["Python Backend\n(FastAPI)"]
+        Browser["Browser\n(React)"]
+    end
+
+    Thetis <-->|"WebSocket\nPort 40001"| Backend
+    Backend <-->|"WebSocket\nPort 8080"| Browser
 ```
 
 The Python backend acts as a bridge between the TCI server and web browsers, parsing TCI protocol messages and broadcasting state updates to connected clients.
+
+## Data Flow
+
+```mermaid
+sequenceDiagram
+    participant Thetis as Thetis (TCI Server)
+    participant Backend as Python Backend
+    participant Browser as React Frontend
+
+    Backend->>Thetis: Connect WebSocket
+    Thetis-->>Backend: protocol:Thetis,1.8;
+    Thetis-->>Backend: device:HermesLite;
+    Thetis-->>Backend: vfo:0,0,14195000;
+    Thetis-->>Backend: modulation:0,USB;
+
+    Browser->>Backend: Connect WebSocket
+    Backend-->>Browser: state_update (JSON)
+
+    loop Real-time Updates
+        Thetis-->>Backend: vfo:0,0,28488000;
+        Backend-->>Browser: state_update (JSON)
+    end
+```
 
 ## Prerequisites
 
@@ -26,7 +59,7 @@ The Python backend acts as a bridge between the TCI server and web browsers, par
 In Thetis:
 1. Go to **Setup** → **Serial/Network/Midi CAT** → **Network** tab
 2. In the **TCI Server** section:
-   - Enter `127.0.0.1:40001` in the Bind IP:Port field
+   - Enter `0.0.0.0:40001` in the Bind IP:Port field (to allow remote connections)
    - Check **Server Running**
 
 ### 2. Backend Setup
@@ -35,7 +68,7 @@ In Thetis:
 cd backend
 poetry install
 cp .env.example .env
-# Edit .env if needed to match your TCI server settings
+# Edit .env to set your TCI server IP address
 ```
 
 ### 3. Frontend Setup
@@ -85,6 +118,26 @@ Open http://localhost:5173 in your browser.
 
 ## TCI Protocol Reference
 
+```mermaid
+classDiagram
+    class TCIMessage {
+        +String command
+        +String[] arguments
+        +parse(message: String)
+    }
+
+    class RadioState {
+        +boolean connected
+        +String device
+        +int vfo_a_frequency
+        +int vfo_b_frequency
+        +String mode
+        +String band
+    }
+
+    TCIMessage --> RadioState : updates
+```
+
 This application listens for the following TCI commands:
 
 | Command | Format | Description |
@@ -97,9 +150,13 @@ This application listens for the following TCI commands:
 
 ## API Endpoints
 
-- `GET /` - Health check
-- `GET /state` - Current radio state (REST)
-- `WS /ws` - WebSocket for real-time updates
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Health check |
+| `/state` | GET | Current radio state (REST) |
+| `/ws` | WebSocket | Real-time updates |
+| `/docs` | GET | Swagger API documentation |
+| `/redoc` | GET | ReDoc API documentation |
 
 ## License
 
